@@ -55,6 +55,50 @@ def test_green_for_long_enough_thaws_one_frozen_session_at_a_time():
     assert w.step(141, PLENTY, 0, sessions(("a", 900, False), ("b", 800, True))) == [Action("thaw", "b")]
 
 
+def test_a_freeze_that_frees_nothing_ends_in_a_stop():
+    # The frozen session is what holds the memory (a game, a runaway build): freezing stops the
+    # growth but frees nothing, so the machine can never turn green and thaw it.
+    w = Watcher(S)
+    w.step(0, CRITICAL, 0, sessions(("game", 9800, False)))
+    assert w.step(10, CRITICAL, 0, sessions(("game", 9800, False))) == [Action("freeze", "game")]
+    frozen = sessions(("game", 9800, True))
+    assert [a for t in range(12, 70, 2) for a in w.step(t, CRITICAL, 0, frozen)] == []
+    assert w.step(70, CRITICAL, 0, frozen) == [Action("stop", "game")]  # 60 s red after the freeze
+    assert [a for t in range(72, 600, 2) for a in w.step(t, PLENTY, 0, [])] == []  # gone: no thaw
+
+
+def test_a_freeze_that_eases_memory_is_never_turned_into_a_stop():
+    w = Watcher(S)
+    w.step(0, CRITICAL, 0, sessions(("build", 2000, False)))
+    w.step(10, CRITICAL, 0, sessions(("build", 2000, False)))  # freezes build
+    frozen = sessions(("build", 2000, True))
+    assert [a for t in range(12, 600, 2) for a in w.step(t, SHORT, 0, frozen)] == []  # amber, not red
+
+
+def test_a_freeze_that_worked_is_not_blamed_for_a_later_red():
+    w = Watcher(S)
+    w.step(0, CRITICAL, 0, sessions(("a", 900, False), ("b", 400, False)))
+    w.step(10, CRITICAL, 0, sessions(("a", 900, False), ("b", 400, False)))  # freezes a
+    later = sessions(("a", 900, True), ("b", 400, False))
+    for t in range(12, 100, 2):
+        w.step(t, SHORT, 0, later)  # amber: the freeze helped
+    w.step(100, CRITICAL, 0, later)  # b grows: red again
+    assert w.step(110, CRITICAL, 0, later) == [Action("freeze", "b")]  # not a stop of a
+
+
+def test_two_stuck_freezes_are_stopped_one_red_period_apart_oldest_first():
+    w = Watcher(S)
+    w.step(0, CRITICAL, 0, sessions(("a", 900, False), ("b", 800, False)))
+    w.step(10, CRITICAL, 0, sessions(("a", 900, False), ("b", 800, False)))  # freezes a
+    w.step(20, CRITICAL, 0, sessions(("a", 900, True), ("b", 800, False)))  # freezes b
+    both = sessions(("a", 900, True), ("b", 800, True))
+    assert [a for t in range(22, 70, 2) for a in w.step(t, CRITICAL, 0, both)] == []
+    assert w.step(70, CRITICAL, 0, both) == [Action("stop", "a")]
+    only_b = sessions(("b", 800, True))
+    assert [a for t in range(72, 80, 2) for a in w.step(t, CRITICAL, 0, only_b)] == []
+    assert w.step(80, CRITICAL, 0, only_b) == [Action("stop", "b")]
+
+
 def test_sessions_frozen_by_hand_are_never_thawed_by_the_watcher():
     w = Watcher(S)
     w.step(0, PLENTY, 0, [])
