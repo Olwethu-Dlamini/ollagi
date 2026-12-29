@@ -39,7 +39,7 @@ def test_watcher_settings_default_to_freeze_and_can_be_changed():
     # Fractions must survive: 0.75 GiB is 805306368 bytes, not 0.
     assert config.parse("").watcher.red_free == int(0.75 * GIB)
     assert config.parse("[watcher]\nred_free_gib = 0.5\n").watcher.red_free == GIB // 2
-    custom = config.parse('[watcher]\naction = "warn"\nred_free_gib = 1.0\nred_seconds = 30\n').watcher
-    assert (custom.action, custom.red_free, custom.red_seconds) == ("warn", GIB, 30.0)
+    custom = config.parse('[watcher]\naction = "warn"\nred_free_gib = 1.0\nred_seconds = 30\nstuck_seconds = 120\n').watcher
+    assert (custom.action, custom.red_free, custom.red_seconds, custom.stuck_seconds) == ("warn", GIB, 30.0, 120.0)
     with pytest.raises(ValueError):
         config.parse('[watcher]\naction = "explode"\n')

@@ -16,6 +16,11 @@ period, so it never freezes everything at once. When green has lasted `green_sec
 session it froze itself, then waits again before the next. Sessions it did not freeze, and processes
 outside ollagi, are never touched.
 
+A frozen session keeps its memory. When it is the one holding it, the machine stays red and could
+never turn green to thaw it (docs/decisions/0043). So if red has held without a break for
+`stuck_seconds` since a freeze, the freeze freed nothing and the watcher stops that session instead.
+A session whose freeze did ease the red is only stopped once no other stuck freeze is left to stop.
+
 `Watcher.step` only decides; it returns actions. `run_forever` reads the machine, calls step and
 carries the actions out. That split is what lets the tests check every decision without a machine.
 """
@@ -41,6 +46,7 @@ class Settings:
     red_pressure: float = 30.0
     red_seconds: float = 10.0
     green_seconds: float = 60.0
+    stuck_seconds: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -75,7 +81,8 @@ class Watcher:
     settings: Settings = field(default_factory=Settings)
     level: str = "green"
     since: float = 0.0  # when the current level started, or when the watcher last acted
-    frozen_by_me: list[str] = field(default_factory=list)
+    frozen_by_me: dict[str, float] = field(default_factory=dict)  # name -> when; oldest freeze first
+    last_not_red: float = 0.0  # a freeze older than this eased the red, so it worked
     events: deque = field(default_factory=lambda: deque(maxlen=50))
     warned: bool = False
 
@@ -91,9 +98,17 @@ class Watcher:
 
         # Forget sessions that were stopped or thawed by hand.
         live = {x.name: x for x in sessions}
-        self.frozen_by_me = [n for n in self.frozen_by_me if n in live and live[n].frozen]
+        self.frozen_by_me = {n: t for n, t in self.frozen_by_me.items() if n in live and live[n].frozen}
+        if current != "red":
+            self.last_not_red = now
 
         if current == "red" and now - self.since >= s.red_seconds:
+            name = self.stuck(now)
+            if name:
+                # It stays in frozen_by_me until it is gone, so a stop that fails is tried again.
+                self.since = now
+                self.note(now, f"red for {s.stuck_seconds:.0f} s with {name} frozen: stop it to free its memory")
+                return [Action("stop", name)]
             running = [x for x in sessions if not x.frozen]
             if not running:
                 return []
@@ -106,16 +121,25 @@ class Watcher:
                 return []
             self.note(now, f"red for {s.red_seconds:.0f} s: {s.action} {heaviest.name} ({heaviest.memory / MIB:.0f} MiB)")
             if s.action == "freeze":
-                self.frozen_by_me.append(heaviest.name)
+                self.frozen_by_me[heaviest.name] = now
             return [Action(s.action, heaviest.name)]
 
         if current == "green" and self.frozen_by_me and now - self.since >= s.green_seconds:
-            name = self.frozen_by_me.pop(0)  # the one frozen longest ago goes first
+            name = next(iter(self.frozen_by_me))  # the one frozen longest ago goes first
+            del self.frozen_by_me[name]
             self.since = now
             self.note(now, f"green for {s.green_seconds:.0f} s: thaw {name}")
             return [Action("thaw", name)]
 
         return []
+
+    def stuck(self, now: float) -> str | None:
+        """The frozen session to stop, once red has held `stuck_seconds` with it frozen."""
+        freed_nothing = [n for n, frozen_at in self.frozen_by_me.items() if frozen_at > self.last_not_red]
+        name = next(iter(freed_nothing or self.frozen_by_me), None)
+        if name and now - max(self.frozen_by_me[name], self.last_not_red) >= self.settings.stuck_seconds:
+            return name
+        return None
 
 
 def run_forever(

@@ -27,6 +27,7 @@ Everything has a default, so ollagi works with no file at all. Example file:
     amber_pressure = 10
     red_seconds = 10
     green_seconds = 60
+    stuck_seconds = 60         # still red this long after a freeze: it freed nothing, stop the session
 
 Projects are the folders offered when starting a session. Nothing in the code is tied to one of them,
 which is what makes ollagi usable beyond SiMedia.
@@ -114,6 +115,7 @@ def parse_watcher(table: dict) -> WatcherSettings:
         amber_pressure=float(table.get("amber_pressure", default.amber_pressure)),
         red_seconds=float(table.get("red_seconds", default.red_seconds)),
         green_seconds=float(table.get("green_seconds", default.green_seconds)),
+        stuck_seconds=float(table.get("stuck_seconds", default.stuck_seconds)),
     )
 
 
