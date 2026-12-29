@@ -84,6 +84,22 @@ def test_a_freeze_that_worked_is_not_blamed_for_a_later_red():
         w.step(t, SHORT, 0, later)  # amber: the freeze helped
     w.step(100, CRITICAL, 0, later)  # b grows: red again
     assert w.step(110, CRITICAL, 0, later) == [Action("freeze", "b")]  # not a stop of a
+    both = sessions(("a", 900, True), ("b", 400, True))
+    assert [a for t in range(112, 170, 2) for a in w.step(t, CRITICAL, 0, both)] == []
+    assert w.step(170, CRITICAL, 0, both) == [Action("stop", "b")]  # b's freeze freed nothing
+    only_a = sessions(("a", 900, True))
+    assert [a for t in range(172, 180, 2) for a in w.step(t, CRITICAL, 0, only_a)] == []
+    assert w.step(180, CRITICAL, 0, only_a) == [Action("stop", "a")]  # still red and nothing else left
+
+
+def test_a_stop_that_fails_is_tried_again_after_a_red_period():
+    w = Watcher(S)
+    w.step(0, CRITICAL, 0, sessions(("game", 9800, False)))
+    w.step(10, CRITICAL, 0, sessions(("game", 9800, False)))  # freezes game
+    frozen = sessions(("game", 9800, True))
+    assert w.step(70, CRITICAL, 0, frozen) == [Action("stop", "game")]
+    assert w.step(78, CRITICAL, 0, frozen) == []  # the stop failed: still there, still frozen
+    assert w.step(80, CRITICAL, 0, frozen) == [Action("stop", "game")]
 
 
 def test_two_stuck_freezes_are_stopped_one_red_period_apart_oldest_first():

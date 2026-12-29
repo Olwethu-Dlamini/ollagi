@@ -21,8 +21,13 @@ notice.
 
 - Only sessions the watcher froze itself, as before; one action per red period, as before.
 - Amber is not enough: a freeze that brings memory back above the red line is working, so the
-  session waits for green and is thawed as before. Any break in the red restarts its clock, so a
-  later red caused by another session freezes that session instead of stopping this one.
+  session waits for green and is thawed as before. A later red caused by another session freezes
+  that session instead of stopping this one.
+- If that second freeze frees nothing, the second session is stopped first. The one whose freeze had
+  worked is stopped only if the machine is still red after that; never stopping it could leave the
+  laptop stuck at red again.
+- A stop that fails and leaves the session frozen is tried again after another `red_seconds` of red.
+  If it was thawed before the stop failed, it counts as a running session again and can be refrozen.
 
 Chosen over two alternatives: thawing it again and not refreezing until green (nothing killed, but
 the laptop stays stuck at red until I close something), and thawing after a fixed time (simplest,
